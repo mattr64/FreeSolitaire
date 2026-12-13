@@ -21,6 +21,17 @@ const nearlyWon = (): Game => ({
   tableau: Array.from({ length: 7 }, (_, i) => ({ cards: i === 0 ? [12] : [], down: 0 })),
 });
 const card = (page: Page, id: number) => page.locator(`[data-card="${id}"]`);
+/** A card's position once it has stopped moving, however slow the machine. */
+async function settled(page: Page, id: number) {
+  let last = '';
+  await expect.poll(async () => {
+    const now = JSON.stringify(await card(page, id).boundingBox());
+    const still = now === last;
+    last = now;
+    return still;
+  }, { intervals: [120] }).toBe(true);
+  return JSON.parse(last) as { x: number; y: number; width: number; height: number };
+}
 
 let problems: string[];
 test.beforeEach(({ page }) => {
@@ -52,8 +63,8 @@ test('dragging plays a legal move and puts back an illegal one', async ({ page }
   g.tableau[2].cards = [25]; // king of hearts
   await open(page, g);
   const drag = async (from: number, to: number) => {
-    const a = (await card(page, from).boundingBox())!;
-    const b = (await card(page, to).boundingBox())!;
+    const a = await settled(page, from);
+    const b = await settled(page, to);
     await page.mouse.move(a.x + 20, a.y + 20);
     await page.mouse.down();
     await page.mouse.move(b.x + 24, b.y + 44, { steps: 8 });
@@ -61,9 +72,9 @@ test('dragging plays a legal move and puts back an illegal one', async ({ page }
     await page.waitForTimeout(300);
   };
   await page.waitForTimeout(400); // let the cards finish dealing
-  const before = await card(page, 24).boundingBox();
+  const before = await settled(page, 24);
   await drag(24, 25);
-  expect(await card(page, 24).boundingBox()).toEqual(before);
+  expect(await settled(page, 24)).toEqual(before);
   await expect(card(page, 24)).not.toHaveClass(/refused/); // the shake clears itself
   await drag(24, 12);
   await expect(card(page, 24)).not.toHaveClass(/refused/);
@@ -94,8 +105,8 @@ test('shakes a refused card, but not one that is put back', async ({ page }) => 
   });
   await page.waitForTimeout(400);
   const shaken = () => page.evaluate(() => (window as any).shaken);
-  const a = (await card(page, 24).boundingBox())!;
-  const b = (await card(page, 25).boundingBox())!;
+  const a = await settled(page, 24);
+  const b = await settled(page, 25);
   const dragTo = async (x: number, y: number) => {
     await page.mouse.move(a.x + 20, a.y + 20);
     await page.mouse.down();
@@ -150,6 +161,6 @@ test('the longest possible column fits a small window', async ({ page }) => {
   g.stock = rest;
   await open(page, g);
   await page.waitForTimeout(300);
-  const box = (await card(page, run[12]).boundingBox())!;
+  const box = await settled(page, run[12]);
   expect(box.y + box.height).toBeLessThanOrEqual(480);
 });

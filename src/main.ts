@@ -149,6 +149,20 @@ function say(text: string) {
   messageTimer = window.setTimeout(() => ($('message').textContent = ''), 3500);
 }
 
+/** Shakes cards that can't make the move they were asked to. */
+function refuse(cards: Card[], delay = 0) {
+  for (const c of cards) {
+    const el = cardEls[c];
+    el.classList.remove('refused');
+    void el.offsetWidth; // restarts the animation if it is already running
+    el.style.setProperty('--refuse-delay', `${delay}ms`);
+    el.classList.add('refused');
+  }
+}
+board.addEventListener('animationend', (e) => {
+  if (e.animationName === 'refuse') (e.target as Element).closest('.card')?.classList.remove('refused');
+});
+
 // ---------- playing ----------
 
 function clearHint() {
@@ -336,16 +350,22 @@ board.addEventListener('pointerup', (e) => {
     const now = performance.now();
     const double = lastTap.card === c && now - lastTap.time < 400;
     lastTap = { card: double ? -1 : c, time: now };
-    if (double && d.cards.length === 1) {
-      const m = homeMove(game, d.pile);
+    if (double) {
+      const m = d.cards.length === 1 ? homeMove(game, d.pile) : null;
       if (m) act(m);
+      else refuse(d.cards);
     }
     return;
   }
   const x = spots[c].x + e.clientX - d.startX;
   const y = spots[c].y + e.clientY - d.startY;
-  const to = dropTarget(x, y, d.pile, d.cards.length);
-  if (!to || !act({ type: 'move', from: d.pile, to, count: d.cards.length })) render();
+  const count = d.cards.length;
+  const to = pileUnder(x, y, PILES.filter((p) => isLegal(game, { type: 'move', from: d.pile, to: p, count })));
+  if (to && act({ type: 'move', from: d.pile, to, count })) return;
+  render();
+  // Putting a card back, or letting go over empty table, isn't a mistake.
+  const over = pileUnder(x, y, PILES);
+  if (over && over !== d.pile) refuse(d.cards, 170);
 });
 board.addEventListener('contextmenu', (e) => e.preventDefault());
 board.addEventListener('pointercancel', () => {
@@ -354,13 +374,12 @@ board.addEventListener('pointercancel', () => {
   render();
 });
 
-/** The legal pile that the dragged card overlaps most. */
-function dropTarget(x: number, y: number, from: Pile, count: number): Pile | null {
+/** Whichever of these piles a card at (x, y) overlaps most. */
+function pileUnder(x: number, y: number, piles: Pile[]): Pile | null {
   const h = cardW * 1.4;
   let best: Pile | null = null;
   let bestArea = 0;
-  for (const to of PILES) {
-    if (!isLegal(game, { type: 'move', from, to, count })) continue;
+  for (const to of piles) {
     const top = pileXY.get(to)!;
     const cards = cardsIn(game, to);
     const bottom = (cards.length && to[0] === 't' ? spots[cards[cards.length - 1]].y : top.y) + h;
@@ -437,6 +456,7 @@ function pickOrDrop() {
   cursor.depth = 1;
   if (!act({ type: 'move', from, to: pile, count })) {
     renderCursor();
+    refuse(cardsIn(game, from).slice(-count));
     say('That card can’t go there');
   }
 }
@@ -476,6 +496,7 @@ document.addEventListener('keydown', (e) => {
     case 'f': {
       const m = cursorVisible && homeMove(game, cursor.pile);
       if (m) act(m);
+      else if (cursorVisible) refuse(cardsIn(game, cursor.pile).slice(-1).filter((c) => spots[c].up));
       break;
     }
   }

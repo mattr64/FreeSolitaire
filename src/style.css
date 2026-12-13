@@ -98,6 +98,16 @@ button:disabled { opacity: 0.45; cursor: default; }
 .hint .face, .held .face, .slot.hint { box-shadow: 0 0 0 4px var(--gold); }
 .cursor .face, .slot.cursor { outline: 4px solid #fff; outline-offset: 1px; }
 
+/* `translate` is separate from `transform`, so this doesn't disturb position or flipping. */
+.refused .flip { animation: refuse 320ms var(--refuse-delay, 0ms) linear; }
+.refused .face { box-shadow: 0 0 0 3px #ff6b7d; }
+@keyframes refuse {
+  15%, 75% { translate: -5% 0; }
+  35% { translate: 6% 0; }
+  55% { translate: -6% 0; }
+  90% { translate: 3% 0; }
+}
+
 #message {
   position: fixed;
   left: 50%;
@@ -150,4 +160,5 @@ dialog button:not(.primary):hover { background: rgb(29 27 56 / 0.1); }
 
 @media (prefers-reduced-motion: reduce) {
   .card, .flip { transition: none; }
+  .refused .flip { translate: 0 0 !important; }
 }

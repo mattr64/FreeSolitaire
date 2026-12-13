@@ -64,7 +64,9 @@ test('dragging plays a legal move and puts back an illegal one', async ({ page }
   const before = await card(page, 24).boundingBox();
   await drag(24, 25);
   expect(await card(page, 24).boundingBox()).toEqual(before);
+  await expect(card(page, 24)).not.toHaveClass(/refused/); // the shake clears itself
   await drag(24, 12);
+  await expect(card(page, 24)).not.toHaveClass(/refused/);
   expect((await read(page)).game.tableau[0].cards).toEqual([12, 24]);
 });
 
@@ -77,6 +79,38 @@ test('double-click sends a card home, wins, and records it', async ({ page }) =>
   await page.locator('#win-new').click();
   await expect(page.locator('#win-dialog')).toBeHidden();
   await expect(page.locator('#moves')).toHaveText('0');
+});
+
+test('shakes a refused card, but not one that is put back', async ({ page }) => {
+  const g = nearlyWon();
+  g.foundations[1] = suit(1, 11);
+  g.tableau[1].cards = [24];
+  g.tableau[2].cards = [25];
+  await open(page, g);
+  await page.evaluate(() => {
+    (window as any).shaken = [];
+    document.addEventListener('animationstart', (e) =>
+      (window as any).shaken.push((e.target as Element).closest<HTMLElement>('.card')?.dataset.card));
+  });
+  await page.waitForTimeout(400);
+  const shaken = () => page.evaluate(() => (window as any).shaken);
+  const a = (await card(page, 24).boundingBox())!;
+  const b = (await card(page, 25).boundingBox())!;
+  const dragTo = async (x: number, y: number) => {
+    await page.mouse.move(a.x + 20, a.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+  };
+  await dragTo(a.x + 30, a.y + 35); // barely moved
+  await dragTo(a.x + 20, 740); // empty table
+  expect(await shaken()).toEqual([]);
+  await dragTo(b.x + 20, b.y + 40); // red on red
+  expect(await shaken()).toEqual(['24']);
+  await card(page, 25).dblclick(); // its queen isn't home yet
+  await page.waitForTimeout(500);
+  expect(await shaken()).toEqual(['24', '25']);
 });
 
 test('Finish plays the game out', async ({ page }) => {

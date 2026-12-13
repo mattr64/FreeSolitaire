@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: windows, bundles: nsis, browsers: --project=chrome }
-          - { os: macos-latest, name: macos, bundles: "app,dmg", browsers: "" }
+          - { os: macos-latest, name: macos, bundles: "app,dmg --target universal-apple-darwin", browsers: "" }
           - { os: ubuntu-22.04, name: linux, bundles: "deb,appimage", browsers: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -27,7 +27,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick openbox x11-utils
       - run: npm ci
       - run: npm test
       - name: Install WebKit for tests
@@ -40,6 +40,9 @@ jobs:
             ~/.cargo/registry
             src-tauri/target
           key: ${{ matrix.name }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Add Intel Mac support
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - run: npm run tauri build -- --bundles ${{ matrix.bundles }}
 
       - name: Install, launch and uninstall on Windows
@@ -71,7 +74,9 @@ jobs:
       - name: Launch on macOS
         if: runner.os == 'macOS'
         run: |
-          open src-tauri/target/release/bundle/macos/FreeSolitaire.app
+          APP=src-tauri/target/universal-apple-darwin/release/bundle/macos/FreeSolitaire.app
+          lipo -info $APP/Contents/MacOS/freesolitaire
+          open $APP
           sleep 15
           pgrep -f MacOS/freesolitaire
 
@@ -79,7 +84,21 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
-          xvfb-run -s '-screen 0 1280x900x24' bash -c 'freesolitaire & app=$!; sleep 20; kill -0 $app && import -window root screenshot.png; ok=$?; kill $app; exit $ok'
+cat > /tmp/shot.sh <<'SH'
+          [ "$2" = wm ] && { openbox & sleep 2; }
+          freesolitaire & app=$!
+          sleep 15
+          kill -0 $app || exit 1
+          xwininfo -root -tree | grep -i solitaire
+          import -window root "screenshot-$1.png"
+          echo "$1: $(identify -format %k "screenshot-$1.png") colours"
+          kill $app
+          SH
+          run() { xvfb-run -a -s '-screen 0 1280x900x24' bash /tmp/shot.sh "$@"; }
+          run bare none
+          run desktop wm
+          WEBKIT_DISABLE_DMABUF_RENDERER=1 run no-dmabuf wm
+          [ "$(identify -format %k screenshot-desktop.png)" -gt 100 ] || { echo 'The game window is blank'; exit 1; }
 
       - uses: actions/upload-artifact@v7
         with:
@@ -87,11 +106,11 @@ jobs:
           if-no-files-found: error
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
       - uses: actions/upload-artifact@v7
         if: always() && runner.os != 'macOS'
         with:
           name: screenshot-${{ matrix.name }}
-          path: screenshot.png
+          path: screenshot*.png

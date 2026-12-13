@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#5c1730" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>FreeSolitaire</title>
+  </head>
+  <body>
+    <header>
+      <div class="actions">
+        <button id="new" title="F2">New game</button>
+        <button id="undo" title="Ctrl+Z or U">Undo</button>
+        <button id="hint" title="H">Hint</button>
+        <button id="finish" hidden>Finish</button>
+      </div>
+      <dl class="tally">
+        <div><dt>Score</dt><dd id="score">0</dd></div>
+        <div><dt>Moves</dt><dd id="moves">0</dd></div>
+        <div><dt>Time</dt><dd id="time">0:00</dd></div>
+      </dl>
+      <button id="options">Options</button>
+    </header>
+
+    <main id="board" tabindex="0" role="application" aria-label="Klondike board. Arrow keys move, Enter picks up and drops, D draws, F sends a card to its foundation."></main>
+    <p id="message" role="status" aria-live="polite"></p>
+
+    <dialog id="options-dialog" aria-labelledby="options-title">
+      <h2 id="options-title">Options</h2>
+      <fieldset>
+        <legend>Cards to draw from the stock</legend>
+        <label><input type="radio" name="draw" value="1" /> One</label>
+        <label><input type="radio" name="draw" value="3" /> Three</label>
+        <p id="draw-note" hidden>This takes effect when you start a new game.</p>
+      </fieldset>
+      <h3>Your record</h3>
+      <dl id="stats"></dl>
+      <h3>Keyboard</h3>
+      <dl class="keys">
+        <div><dt>Arrow keys</dt><dd>Move around the board</dd></div>
+        <div><dt>Enter</dt><dd>Pick up, drop or draw</dd></div>
+        <div><dt>D</dt><dd>Draw</dd></div>
+        <div><dt>F</dt><dd>Send a card to its foundation</dd></div>
+        <div><dt>H</dt><dd>Hint</dd></div>
+        <div><dt>U</dt><dd>Undo</dd></div>
+        <div><dt>F2</dt><dd>New game</dd></div>
+      </dl>
+      <div class="dialog-actions">
+        <button id="restart">Restart this deal</button>
+        <button id="close-options" class="primary">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="win-dialog" aria-labelledby="win-title">
+      <h2 id="win-title">You won</h2>
+      <p id="win-summary"></p>
+      <div class="dialog-actions"><button id="win-new" class="primary">New game</button></div>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

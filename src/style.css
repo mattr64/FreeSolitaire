@@ -1,0 +1,153 @@
+:root {
+  --baize: #7a2340;
+  --baize-deep: #5c1730;
+  --paper: #fffdf8;
+  --ink: #1d1b38;
+  --gold: #f2b632;
+  --blush: #f6dce0;
+  --w: 100px;
+  font-family: 'Rokkitt Variable', Rockwell, serif;
+  font-size: 18px;
+  color: var(--blush);
+  background: var(--baize);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+  padding: 8px 16px;
+  background: var(--baize-deep);
+}
+.actions { display: flex; gap: 4px; }
+
+button {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: rgb(255 255 255 / 0.13); }
+button:disabled { opacity: 0.45; cursor: default; }
+#finish, .primary { background: var(--gold); color: var(--ink); }
+#finish:hover, .primary:hover:not(:disabled) { background: #ffcb57; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+.tally { display: flex; gap: 22px; margin: 0 0 0 auto; }
+.tally div { display: flex; gap: 6px; align-items: baseline; }
+.tally dd { margin: 0; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+
+#board { position: relative; flex: 1; min-height: 0; touch-action: none; outline: none; }
+
+.slot, .card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--w);
+  height: calc(var(--w) * 1.4);
+  border-radius: calc(var(--w) * 0.07);
+}
+.slot { background: rgb(0 0 0 / 0.16); display: grid; place-items: center; }
+.slot svg { width: 46%; fill: rgb(255 255 255 / 0.2); }
+.slot[data-pile='s'] { cursor: pointer; }
+.slot[data-pile='s'] svg { fill: none; stroke: rgb(255 255 255 / 0.4); stroke-width: 2.4; stroke-linecap: round; }
+
+.card { transition: transform 190ms cubic-bezier(0.2, 0.8, 0.3, 1); perspective: 800px; }
+.card.up { cursor: grab; }
+.card.drag { transition: none; cursor: grabbing; }
+.flip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-style: preserve-3d;
+  transition: transform 190ms;
+  transform: rotateY(180deg);
+}
+.card.up .flip { transform: none; }
+.face {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px rgb(45 8 24 / 0.4);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.face.back { transform: rotateY(180deg); }
+.face svg { display: block; width: 100%; height: 100%; }
+.drag .face { box-shadow: 0 0 0 1px rgb(45 8 24 / 0.4), 0 10px 18px rgb(45 8 24 / 0.4); }
+
+.hint .face, .held .face, .slot.hint { box-shadow: 0 0 0 4px var(--gold); }
+.cursor .face, .slot.cursor { outline: 4px solid #fff; outline-offset: 1px; }
+
+#message {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  translate: -50% 0;
+  margin: 0;
+  padding: 8px 18px;
+  max-width: calc(100vw - 32px);
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  z-index: 1000;
+  pointer-events: none;
+}
+#message:empty { visibility: hidden; }
+
+dialog {
+  width: min(430px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 0;
+  border-radius: 12px;
+  padding: 26px 28px;
+  background: var(--paper);
+  color: var(--ink);
+}
+dialog::backdrop { background: rgb(45 8 24 / 0.6); }
+dialog :focus-visible { outline-color: var(--baize); }
+h2 { margin: 0 0 16px; font-size: 34px; line-height: 1; }
+h3 { margin: 22px 0 6px; font-size: 21px; }
+fieldset { border: 0; padding: 0; margin: 0; }
+legend { padding: 0; margin-bottom: 4px; }
+label { margin-right: 22px; font-weight: 600; cursor: pointer; }
+input { accent-color: var(--baize); width: 17px; height: 17px; vertical-align: -2px; }
+#draw-note { margin: 6px 0 0; }
+dialog dl { margin: 0; }
+dialog dl div { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; }
+dialog dd { margin: 0; font-weight: 600; text-align: right; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+dialog button:not(.primary):hover { background: rgb(29 27 56 / 0.1); }
+#win-summary { margin: 0; }
+
+@media (max-width: 560px) {
+  :root { font-size: 16px; }
+  header { padding: 6px 8px; }
+  button { padding: 6px 8px; }
+  .tally { order: 3; width: 100%; margin: 0 8px; justify-content: space-between; }
+  #options { margin-left: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card, .flip { transition: none; }
+}

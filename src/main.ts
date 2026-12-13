@@ -1,0 +1,536 @@
+import '@fontsource-variable/rokkitt';
+import './style.css';
+import { cardBack, cardFront, suitIcon } from './cards';
+import {
+  canFinish, cardName, cardsIn, deal, finishStep, hint, homeMove, isLegal, isValidGame, isWon, liftable,
+  play, rankOf, SUITS, type Card, type DrawCount, type Game, type Move, type Pile,
+} from './engine';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const board = $('board');
+const optionsDialog = $<HTMLDialogElement>('options-dialog');
+const winDialog = $<HTMLDialogElement>('win-dialog');
+const TOP: Pile[] = ['s', 'w', 'f0', 'f1', 'f2', 'f3'];
+const COLS: Pile[] = ['t0', 't1', 't2', 't3', 't4', 't5', 't6'];
+const PILES = [...TOP, ...COLS];
+const pileColumn = (p: Pile) => (p === 's' ? 0 : p === 'w' ? 1 : Number(p[1]) + (p[0] === 'f' ? 3 : 0));
+
+// ---------- saved data ----------
+
+interface Stats { played: number; won: number; streak: number; bestStreak: number; bestTime: number | null }
+interface Save { game: Game; history: Game[]; elapsed: number; counted: boolean }
+
+function load<T>(key: string, ok: (x: any) => boolean, fallback: T): T {
+  try {
+    const x = JSON.parse(localStorage.getItem(`freesolitaire.${key}`) ?? 'null');
+    return ok(x) ? x : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function store(key: string, value: unknown) {
+  try {
+    localStorage.setItem(`freesolitaire.${key}`, JSON.stringify(value));
+  } catch { /* storage full or blocked: the game still plays */ }
+}
+
+let drawSetting = load<DrawCount>('draw', (x) => x === 1 || x === 3, 1);
+const stats = load<Stats>(
+  'stats',
+  (x) => x && ['played', 'won', 'streak', 'bestStreak'].every((k) => Number.isInteger(x[k])) &&
+    (x.bestTime === null || Number.isFinite(x.bestTime)),
+  { played: 0, won: 0, streak: 0, bestStreak: 0, bestTime: null },
+);
+
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+const saved = load<Save | null>(
+  'game',
+  (x) => x && isValidGame(x.game) && !isWon(x.game) && Array.isArray(x.history) && x.history.every(isValidGame) &&
+    Number.isFinite(x.elapsed) && typeof x.counted === 'boolean',
+  null,
+);
+let game = saved?.game ?? deal(newSeed(), drawSetting);
+let history: Game[] = saved?.history ?? [];
+let elapsed = saved?.elapsed ?? 0; // seconds
+let counted = saved?.counted ?? false; // has this deal been added to "played"?
+let busy = false; // finishing automatically, or celebrating
+
+const save = () => store('game', { game, history, elapsed, counted });
+
+// ---------- board elements ----------
+
+const slots = new Map<Pile, HTMLElement>();
+for (const p of PILES) {
+  const el = document.createElement('div');
+  el.className = 'slot';
+  el.dataset.pile = p;
+  if (p[0] === 'f') el.innerHTML = `<svg viewBox="-11 -11 22 22" aria-hidden="true">${suitIcon(Number(p[1]))}</svg>`;
+  if (p === 's') el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M17.5 3v4.2h-4.2"/></svg>';
+  board.append(el);
+  slots.set(p, el);
+}
+const cardEls = Array.from({ length: 52 }, (_, id) => {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.card = String(id);
+  el.innerHTML = `<div class="flip"><div class="face">${cardFront(id)}</div><div class="face back">${cardBack()}</div></div>`;
+  board.append(el);
+  return el;
+});
+
+// ---------- layout ----------
+
+interface Spot { x: number; y: number; z: number; up: boolean; pile: Pile; index: number }
+let spots: Spot[] = [];
+let cardW = 100;
+let pileXY = new Map<Pile, { x: number; y: number }>();
+const at = (x: number, y: number) => `translate(${x}px, ${y}px)`;
+
+function layout() {
+  const W = board.clientWidth;
+  const H = board.clientHeight;
+  const pad = Math.max(8, Math.min(24, W * 0.02));
+  cardW = Math.floor(Math.max(36, Math.min((W - 2 * pad) / 7.84, (H - 2 * pad) / 5.2, 170)));
+  const pitch = cardW * 1.14;
+  const left = (W - (pitch * 6 + cardW)) / 2;
+  const rowTwo = pad + cardW * 1.55;
+  document.documentElement.style.setProperty('--w', `${cardW}px`);
+
+  pileXY = new Map(PILES.map((p) => [p, { x: left + pileColumn(p) * pitch, y: p[0] === 't' ? rowTwo : pad }]));
+  spots = [];
+  for (const p of PILES) {
+    const { x, y } = pileXY.get(p)!;
+    slots.get(p)!.style.transform = at(x, y);
+    const cards = cardsIn(game, p);
+    const down = p[0] === 't' ? game.tableau[Number(p[1])].down : 0;
+    // Squeeze long columns so they always fit the window.
+    const wanted = cardW * (down * 0.13 + Math.max(0, cards.length - 1 - down) * 0.3);
+    const squeeze = Math.min(1, (H - rowTwo - cardW * 1.4 - pad) / (wanted || 1));
+    let offset = 0;
+    cards.forEach((c, i) => {
+      let dx = 0;
+      if (p === 'w' && game.draw === 3) dx = Math.max(0, i - Math.max(0, cards.length - 3)) * cardW * 0.28;
+      spots[c] = { x: x + dx, y: y + offset, z: i + 1, up: p !== 's' && i >= down, pile: p, index: i };
+      if (p[0] === 't') offset += cardW * (i < down ? 0.13 : 0.3) * squeeze;
+    });
+  }
+}
+
+let settle = 0;
+function render() {
+  layout();
+  clearTimeout(settle);
+  cardEls.forEach((el, c) => {
+    const s = spots[c];
+    const transform = at(s.x, s.y);
+    // Cards in motion travel above everything that is sitting still.
+    el.style.zIndex = String(s.z + (el.style.transform !== transform ? 100 : 0));
+    el.style.transform = transform;
+    el.classList.toggle('up', s.up);
+    el.classList.remove('drag');
+  });
+  settle = window.setTimeout(() => cardEls.forEach((el, c) => (el.style.zIndex = String(spots[c].z))), 220);
+  $('score').textContent = String(game.score);
+  $('moves').textContent = String(game.moves);
+  $<HTMLButtonElement>('undo').disabled = busy || history.length === 0;
+  $<HTMLButtonElement>('hint').disabled = busy;
+  $('finish').hidden = busy || !canFinish(game);
+  renderTime();
+  renderCursor();
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const renderTime = () => ($('time').textContent = clock(elapsed));
+
+let messageTimer = 0;
+function say(text: string) {
+  clearTimeout(messageTimer);
+  $('message').textContent = text;
+  messageTimer = window.setTimeout(() => ($('message').textContent = ''), 3500);
+}
+
+// ---------- playing ----------
+
+function clearHint() {
+  document.querySelectorAll('.hint').forEach((el) => el.classList.remove('hint'));
+}
+
+function act(m: Move): boolean {
+  const next = play(game, m);
+  if (!next) return false;
+  clearHint();
+  held = null;
+  history.push(game);
+  game = next;
+  if (!counted) {
+    counted = true;
+    stats.played++;
+    store('stats', stats);
+  }
+  if (isWon(game)) win();
+  else {
+    save();
+    render();
+  }
+  return true;
+}
+
+function start(seed: number, draw: DrawCount, sameDeal = false) {
+  if (!sameDeal && counted && !isWon(game)) {
+    stats.streak = 0;
+    store('stats', stats);
+  }
+  if (!sameDeal || isWon(game)) counted = false;
+  stopWin();
+  busy = false;
+  game = deal(seed, draw);
+  history = [];
+  elapsed = 0;
+  held = null;
+  cursor = { pile: 't0', depth: 1 };
+  clearHint();
+  save();
+  render();
+}
+const newGame = () => start(newSeed(), drawSetting);
+
+function undo() {
+  if (busy || history.length === 0) return;
+  game = history.pop()!;
+  held = null;
+  clearHint();
+  save();
+  render();
+}
+
+function showHint() {
+  if (busy) return;
+  clearHint();
+  const m = canFinish(game) ? finishStep(game) : hint(game);
+  if (!m) return say('No obvious moves left. Try undoing a few, or start a new game.');
+  if (m.type === 'draw') {
+    const top = game.stock[game.stock.length - 1];
+    (top === undefined ? slots.get('s')! : cardEls[top]).classList.add('hint');
+    return say(top === undefined ? 'Turn the stock over' : 'Draw from the stock');
+  }
+  const source = cardsIn(game, m.from);
+  const moving = source.slice(-m.count);
+  const target = cardsIn(game, m.to);
+  moving.forEach((c) => cardEls[c].classList.add('hint'));
+  const onto = target[target.length - 1];
+  (onto === undefined ? slots.get(m.to)! : cardEls[onto]).classList.add('hint');
+  const where = m.to[0] === 'f' ? 'its foundation' : onto === undefined ? 'the empty column' : `the ${cardName(onto)}`;
+  say(`Move the ${cardName(moving[0])} to ${where}`);
+}
+
+async function finish() {
+  if (busy || !canFinish(game)) return;
+  busy = true;
+  const mine = game.seed;
+  while (busy && game.seed === mine && !isWon(game)) {
+    act(finishStep(game));
+    await new Promise((r) => setTimeout(r, 70));
+  }
+}
+
+// ---------- winning ----------
+
+let winFrame = 0;
+function stopWin() {
+  cancelAnimationFrame(winFrame);
+  winFrame = 0;
+  board.onpointerdown = null;
+  if (winDialog.open) winDialog.close();
+}
+
+function win() {
+  busy = true;
+  stats.won++;
+  stats.streak++;
+  stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
+  const record = stats.bestTime === null || elapsed < stats.bestTime;
+  if (record) stats.bestTime = elapsed;
+  store('stats', stats);
+  save();
+  render();
+  $('win-summary').textContent =
+    `${clock(elapsed)}, ${game.moves} moves, ${game.score} points.${record && stats.won > 1 ? ' That’s your fastest win yet.' : ''}`;
+  const done = () => {
+    stopWin();
+    winDialog.showModal();
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
+
+  // The whole deck is thrown in the air from the foundations and tumbles away.
+  const H = board.clientHeight;
+  const g = H * 1.9;
+  const flights = cardEls.map((_, c) => ({
+    delay: 0.35 + (13 - rankOf(c)) * 0.1 + Math.random() * 0.08,
+    vx: (Math.random() - 0.72) * board.clientWidth * 0.75,
+    vy: -H * (0.35 + Math.random() * 0.65),
+    spin: (Math.random() - 0.5) * 720,
+  }));
+  let t0 = 0;
+  const frame = (now: number) => {
+    t0 ||= now;
+    let flying = false;
+    cardEls.forEach((el, c) => {
+      const f = flights[c];
+      const t = (now - t0) / 1000 - f.delay;
+      if (t < 0) return void (flying = true);
+      const y = spots[c].y + f.vy * t + (g * t * t) / 2;
+      if (y < H + cardW * 2) flying = true;
+      el.classList.add('drag');
+      el.style.zIndex = String(200 + rankOf(c));
+      el.style.transform = `${at(spots[c].x + f.vx * t, y)} rotate(${f.spin * t}deg)`;
+    });
+    if (flying) winFrame = requestAnimationFrame(frame);
+    else done();
+  };
+  winFrame = requestAnimationFrame(frame);
+  // Any click skips to the result.
+  setTimeout(() => { if (winFrame) board.onpointerdown = done; }, 300);
+}
+
+// ---------- mouse and touch ----------
+
+interface Drag { pile: Pile; cards: Card[]; startX: number; startY: number; moved: boolean; pointer: number }
+let drag: Drag | null = null;
+let lastTap = { card: -1, time: 0 };
+
+board.addEventListener('pointerdown', (e) => {
+  if (busy || drag || e.button !== 0) return;
+  hideCursor();
+  const el = (e.target as Element).closest<HTMLElement>('.card, .slot');
+  if (!el) return;
+  const c = el.dataset.card === undefined ? null : Number(el.dataset.card);
+  const pile = c === null ? (el.dataset.pile as Pile) : spots[c].pile;
+  if (pile === 's') return void act({ type: 'draw' });
+  if (c === null) return;
+  const count = cardsIn(game, pile).length - spots[c].index;
+  if (count > liftable(game, pile)) return;
+  clearHint();
+  drag = { pile, cards: cardsIn(game, pile).slice(-count), startX: e.clientX, startY: e.clientY, moved: false, pointer: e.pointerId };
+  board.setPointerCapture(e.pointerId);
+});
+
+board.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  const dx = e.clientX - drag.startX;
+  const dy = e.clientY - drag.startY;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true;
+  drag.cards.forEach((c, i) => {
+    cardEls[c].classList.add('drag');
+    cardEls[c].style.zIndex = String(300 + i);
+    cardEls[c].style.transform = at(spots[c].x + dx, spots[c].y + dy);
+  });
+});
+
+board.addEventListener('pointerup', (e) => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  const d = drag;
+  drag = null;
+  const c = d.cards[0];
+  if (!d.moved) {
+    const now = performance.now();
+    const double = lastTap.card === c && now - lastTap.time < 400;
+    lastTap = { card: double ? -1 : c, time: now };
+    if (double && d.cards.length === 1) {
+      const m = homeMove(game, d.pile);
+      if (m) act(m);
+    }
+    return;
+  }
+  const x = spots[c].x + e.clientX - d.startX;
+  const y = spots[c].y + e.clientY - d.startY;
+  const to = dropTarget(x, y, d.pile, d.cards.length);
+  if (!to || !act({ type: 'move', from: d.pile, to, count: d.cards.length })) render();
+});
+board.addEventListener('contextmenu', (e) => e.preventDefault());
+board.addEventListener('pointercancel', () => {
+  if (!drag) return;
+  drag = null;
+  render();
+});
+
+/** The legal pile that the dragged card overlaps most. */
+function dropTarget(x: number, y: number, from: Pile, count: number): Pile | null {
+  const h = cardW * 1.4;
+  let best: Pile | null = null;
+  let bestArea = 0;
+  for (const to of PILES) {
+    if (!isLegal(game, { type: 'move', from, to, count })) continue;
+    const top = pileXY.get(to)!;
+    const cards = cardsIn(game, to);
+    const bottom = (cards.length && to[0] === 't' ? spots[cards[cards.length - 1]].y : top.y) + h;
+    const across = Math.min(x, top.x) + cardW - Math.max(x, top.x);
+    const along = Math.min(y + h, bottom) - Math.max(y, top.y);
+    if (across > 0 && along > 0 && across * along > bestArea) {
+      bestArea = across * along;
+      best = to;
+    }
+  }
+  return best;
+}
+
+// ---------- keyboard ----------
+
+let cursor: { pile: Pile; depth: number } = { pile: 't0', depth: 1 }; // depth counts up from the last card
+let cursorVisible = false;
+let held: { pile: Pile; count: number } | null = null;
+
+function hideCursor() {
+  cursorVisible = false;
+  held = null;
+  renderCursor();
+}
+
+function renderCursor() {
+  document.querySelectorAll('.cursor, .held').forEach((el) => el.classList.remove('cursor', 'held'));
+  if (!cursorVisible || busy) return;
+  const cards = cardsIn(game, cursor.pile);
+  cursor.depth = Math.max(1, Math.min(cursor.depth, liftable(game, cursor.pile)));
+  (cards.length ? cardEls[cards[cards.length - cursor.depth]] : slots.get(cursor.pile)!).classList.add('cursor');
+  if (held) cardsIn(game, held.pile).slice(-held.count).forEach((c) => cardEls[c].classList.add('held'));
+}
+
+function describeCursor() {
+  const { pile, depth } = cursor;
+  const cards = cardsIn(game, pile);
+  const n = Number(pile[1]) + 1;
+  const place = pile === 's' ? 'Stock' : pile === 'w' ? 'Waste' : pile[0] === 'f' ? `${SUITS[n - 1]} foundation` : `Column ${n}`;
+  const what = pile === 's' ? `${cards.length} cards` : cards.length ? cardName(cards[cards.length - depth]) : 'empty';
+  board.setAttribute('aria-description', `${place}: ${what}`);
+  $('message').textContent = `${place}: ${what}`;
+  clearTimeout(messageTimer);
+  messageTimer = window.setTimeout(() => ($('message').textContent = ''), 1800);
+}
+
+function moveCursor(key: string) {
+  const { pile, depth } = cursor;
+  if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const row = pile[0] === 't' ? COLS : TOP;
+    const step = key === 'ArrowLeft' ? -1 : 1;
+    cursor = { pile: row[(row.indexOf(pile) + step + row.length) % row.length], depth: 1 };
+  } else if (pile[0] === 't') {
+    if (key === 'ArrowDown') cursor.depth = Math.max(1, depth - 1);
+    else if (!held && depth < liftable(game, pile)) cursor.depth++;
+    else cursor = { pile: TOP.find((p) => pileColumn(p) === pileColumn(pile)) ?? 'w', depth: 1 };
+  } else if (key === 'ArrowDown') {
+    cursor = { pile: COLS[pileColumn(pile)], depth: 1 };
+  }
+  renderCursor();
+  describeCursor();
+}
+
+function pickOrDrop() {
+  const { pile, depth } = cursor;
+  if (pile === 's') return void act({ type: 'draw' });
+  if (!held) {
+    if (liftable(game, pile) > 0) held = { pile, count: depth };
+    return renderCursor();
+  }
+  const { pile: from, count } = held;
+  held = null;
+  if (from === pile) return renderCursor();
+  cursor.depth = 1;
+  if (!act({ type: 'move', from, to: pile, count })) {
+    renderCursor();
+    say('That card can’t go there');
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (optionsDialog.open || winDialog.open || drag) return;
+  if (e.key === 'F2') {
+    e.preventDefault();
+    return newGame();
+  }
+  if (busy) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    return undo();
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const onButton = e.target instanceof HTMLButtonElement;
+  if (e.key.startsWith('Arrow')) {
+    e.preventDefault();
+    if (onButton) board.focus();
+    if (cursorVisible) return moveCursor(e.key);
+    cursorVisible = true;
+    renderCursor();
+    return describeCursor();
+  }
+  switch (e.key.toLowerCase()) {
+    case 'enter':
+    case ' ':
+      if (onButton) return;
+      e.preventDefault();
+      if (cursorVisible) pickOrDrop();
+      break;
+    case 'escape': held = null; clearHint(); renderCursor(); break;
+    case 'd': act({ type: 'draw' }); break;
+    case 'h': showHint(); break;
+    case 'u': undo(); break;
+    case 'f': {
+      const m = cursorVisible && homeMove(game, cursor.pile);
+      if (m) act(m);
+      break;
+    }
+  }
+});
+
+// ---------- buttons and dialogs ----------
+
+$('new').onclick = newGame;
+$('undo').onclick = undo;
+$('hint').onclick = showHint;
+$('finish').onclick = finish;
+$('win-new').onclick = newGame;
+winDialog.addEventListener('cancel', (e) => {
+  e.preventDefault();
+  newGame();
+});
+$('options').onclick = () => {
+  if (winFrame || busy) return;
+  const rows: [string, string | number][] = [
+    ['Games played', stats.played],
+    ['Games won', stats.played ? `${stats.won} (${Math.round((100 * stats.won) / stats.played)}%)` : 0],
+    ['Current winning streak', stats.streak],
+    ['Longest winning streak', stats.bestStreak],
+    ['Fastest win', stats.bestTime === null ? 'None yet' : clock(stats.bestTime)],
+  ];
+  $('stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  document.querySelectorAll<HTMLInputElement>('[name=draw]').forEach((r) => (r.checked = Number(r.value) === drawSetting));
+  $('draw-note').hidden = drawSetting === game.draw;
+  optionsDialog.showModal();
+};
+document.querySelectorAll<HTMLInputElement>('[name=draw]').forEach((r) => {
+  r.onchange = () => {
+    drawSetting = Number(r.value) as DrawCount;
+    store('draw', drawSetting);
+    // Nothing played yet, so switch straight away.
+    if (history.length === 0 && !counted) start(game.seed, drawSetting);
+    $('draw-note').hidden = drawSetting === game.draw;
+  };
+});
+$('close-options').onclick = () => optionsDialog.close();
+$('restart').onclick = () => {
+  optionsDialog.close();
+  start(game.seed, game.draw, true);
+};
+
+// ---------- go ----------
+
+setInterval(() => {
+  if (document.hidden || optionsDialog.open || !game.moves || isWon(game)) return;
+  elapsed++;
+  renderTime();
+  if (elapsed % 10 === 0) save();
+}, 1000);
+addEventListener('pagehide', save);
+new ResizeObserver(() => {
+  if (!winFrame && !drag) render();
+}).observe(board);
+render();

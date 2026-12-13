@@ -21,16 +21,10 @@ const nearlyWon = (): Game => ({
   tableau: Array.from({ length: 7 }, (_, i) => ({ cards: i === 0 ? [12] : [], down: 0 })),
 });
 const card = (page: Page, id: number) => page.locator(`[data-card="${id}"]`);
-/** A card's position once it has stopped moving, however slow the machine. */
+/** A card's position once every slide and shake has finished, however slow the machine. */
 async function settled(page: Page, id: number) {
-  let last = '';
-  await expect.poll(async () => {
-    const now = JSON.stringify(await card(page, id).boundingBox());
-    const still = now === last;
-    last = now;
-    return still;
-  }, { intervals: [120] }).toBe(true);
-  return JSON.parse(last) as { x: number; y: number; width: number; height: number };
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  return (await card(page, id).boundingBox())!;
 }
 
 let problems: string[];

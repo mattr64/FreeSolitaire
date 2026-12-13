@@ -27,7 +27,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick openbox x11-utils
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick openbox dbus-x11
       - run: npm ci
       - run: npm test
       - name: Install WebKit for tests
@@ -85,20 +85,16 @@ jobs:
         run: |
           sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
           cat > /tmp/shot.sh <<'SH'
-          [ "$2" = wm ] && { openbox & sleep 2; }
+          openbox & sleep 2
           freesolitaire & app=$!
           sleep 15
           kill -0 $app || exit 1
-          xwininfo -root -tree | grep -i solitaire
-          import -window root "screenshot-$1.png"
-          echo "$1: $(identify -format %k "screenshot-$1.png") colours"
+          import -window root screenshot.png
           kill $app
           SH
-          run() { xvfb-run -a -s '-screen 0 1280x900x24' bash /tmp/shot.sh "$@"; }
-          run bare none
-          run desktop wm
-          WEBKIT_DISABLE_DMABUF_RENDERER=1 run no-dmabuf wm
-          [ "$(identify -format %k screenshot-desktop.png)" -gt 100 ] || { echo 'The game window is blank'; exit 1; }
+          # The session bus matters: without one, GTK waits 25 seconds for a desktop that isn't there.
+          xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- bash /tmp/shot.sh
+          [ "$(identify -format %k screenshot.png)" -gt 100 ] || { echo 'The game window is blank'; exit 1; }
 
       - uses: actions/upload-artifact@v7
         with:
@@ -113,4 +109,4 @@ jobs:
         if: always() && runner.os != 'macOS'
         with:
           name: screenshot-${{ matrix.name }}
-          path: screenshot*.png
+          path: screenshot.png

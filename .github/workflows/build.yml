@@ -84,7 +84,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
-cat > /tmp/shot.sh <<'SH'
+          cat > /tmp/shot.sh <<'SH'
           [ "$2" = wm ] && { openbox & sleep 2; }
           freesolitaire & app=$!
           sleep 15

@@ -1,6 +1,8 @@
 # FreeSolitaire
 
-Klondike solitaire for Windows, macOS and Linux. No ads, no accounts, no tracking, no payments, and it works offline.
+Klondike solitaire for Windows, macOS and Linux. No ads, no accounts, no tracking, no payments.
+
+**[Play it in your browser](https://freesolitaire.vercel.app)**, or install the desktop app, which also works offline.
 
 ## Playing
 
@@ -9,7 +11,7 @@ Klondike solitaire for Windows, macOS and Linux. No ads, no accounts, no trackin
 - Undo as far back as you like, ask for a hint, or press **Finish** once every card is face up.
 - Everything can be done from the keyboard. The keys are listed in **Options**.
 
-Your game and statistics are saved on your own computer and never leave it.
+Your game and statistics are saved on your own computer, in the app or in your browser, and never leave it.
 
 ## Installing
 

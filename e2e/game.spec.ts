@@ -139,6 +139,13 @@ test('can be played from the keyboard', async ({ page }) => {
   await expect(page.locator('#win-dialog')).toBeVisible({ timeout: 8000 });
 });
 
+test('restarting a deal does not reset the clock', async ({ page }) => {
+  await open(page, deal(42, 1));
+  await page.locator('#options').click();
+  await page.locator('#restart').click();
+  await expect(page.locator('#time')).toHaveText('1:00');
+});
+
 test('a damaged save starts a fresh game', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('freesolitaire.game', '{"game":{"stock":[1]}}'));
   await page.goto('/');

@@ -132,11 +132,23 @@ export function homeMove(g: Game, from: Pile): Move | null {
 
 const COLUMNS: Pile[] = ['t0', 't1', 't2', 't3', 't4', 't5', 't6'];
 
+/** True if a card that would make progress is waiting to be put on this column. */
+function wanted(g: Game, to: Pile): boolean {
+  if (!homeMove(g, 'w') && isLegal(g, { type: 'move', from: 'w', to, count: 1 })) return true;
+  return COLUMNS.some((from) => {
+    const { down } = g.tableau[indexOf(from)];
+    const count = liftable(g, from);
+    if (down === 0 || (count === 1 && homeMove(g, from))) return false;
+    return isLegal(g, { type: 'move', from, to, count });
+  });
+}
+
 /** A move on the table that clearly makes progress, ignoring the stock. */
 function usefulMove(g: Game): Move | null {
   for (const from of [...COLUMNS, 'w'] as Pile[]) {
     const m = homeMove(g, from);
-    if (m) return m;
+    // Leave a card where it is while something useful can be built on it.
+    if (m && (from === 'w' || !wanted(g, from))) return m;
   }
   const kingWaiting =
     (g.waste.length > 0 && rankOf(g.waste[g.waste.length - 1]) === 13) ||
@@ -160,16 +172,40 @@ function usefulMove(g: Game): Move | null {
   return null;
 }
 
+/** Moves that only pay off next turn: splitting a run, or taking a card back off a foundation. */
+function setupMove(g: Game): Move | null {
+  for (const from of COLUMNS) {
+    const cards = cardsIn(g, from);
+    for (let count = 1; count < liftable(g, from); count++) {
+      const under = cards[cards.length - count - 1];
+      if (rankOf(under) !== g.foundations[suitOf(under)].length + 1) continue;
+      for (const to of COLUMNS) {
+        const m: Move = { type: 'move', from, to, count };
+        if (isLegal(g, m)) return m;
+      }
+    }
+  }
+  for (const from of ['f0', 'f1', 'f2', 'f3'] as Pile[]) {
+    for (const to of COLUMNS) {
+      const m: Move = { type: 'move', from, to, count: 1 };
+      const next = play(g, m);
+      if (next && wanted(next, to)) return m;
+    }
+  }
+  return null;
+}
+
 /** A suggested move, or null when even a full trip through the stock offers nothing. */
 export function hint(g: Game): Move | null {
-  const now = usefulMove(g);
-  if (now) return now;
-  let sim: Game | null = g;
   const steps = 2 * (Math.ceil((g.stock.length + g.waste.length) / g.draw) + 2);
-  for (let i = 0; i < steps; i++) {
-    sim = play(sim, { type: 'draw' });
-    if (!sim) return null;
-    if (usefulMove(sim)) return { type: 'draw' };
+  for (const find of [usefulMove, setupMove]) {
+    const now = find(g);
+    if (now) return now;
+    let sim: Game | null = g;
+    for (let i = 0; i < steps && sim; i++) {
+      sim = play(sim, { type: 'draw' });
+      if (sim && find(sim)) return { type: 'draw' };
+    }
   }
   return null;
 }

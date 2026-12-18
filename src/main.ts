@@ -174,6 +174,7 @@ function act(m: Move): boolean {
   if (!next) return false;
   clearHint();
   held = null;
+  drag = null; // a second finger can change the board mid-drag
   history.push(game);
   game = next;
   if (!counted) {
@@ -199,8 +200,9 @@ function start(seed: number, draw: DrawCount, sameDeal = false) {
   busy = false;
   game = deal(seed, draw);
   history = [];
-  elapsed = 0;
+  if (!sameDeal) elapsed = 0; // a restart keeps the clock, so it can't buy a faster win
   held = null;
+  drag = null;
   cursor = { pile: 't0', depth: 1 };
   clearHint();
   save();
@@ -212,6 +214,7 @@ function undo() {
   if (busy || history.length === 0) return;
   game = history.pop()!;
   held = null;
+  drag = null;
   clearHint();
   save();
   render();

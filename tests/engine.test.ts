@@ -97,6 +97,23 @@ describe('hints and finishing', () => {
   it('suggests drawing when a useful card is further down the stock', () => {
     expect(hint(position({ stock: [card(S, 1), card(C, 9)] }))).toEqual({ type: 'draw' });
   });
+  it('suggests splitting a run to free a card for its foundation', () => {
+    const g = position({
+      foundations: [[], [card(H, 1), card(H, 2), card(H, 3), card(H, 4), card(H, 5), card(H, 6)], [], []],
+      tableau: cols([[card(H, 7), card(S, 6)], 0], [[card(C, 2), card(39, 7)], 1]),
+    });
+    expect(hint(g)).toEqual(mv('t0', 't1'));
+  });
+  it('suggests taking a card back when that lets another be uncovered', () => {
+    const spades = [card(S, 1), card(S, 2), card(S, 3), card(S, 4), card(S, 5), card(S, 6), card(S, 7), card(S, 8)];
+    const g = position({
+      foundations: [spades, [], [], []],
+      tableau: cols([[card(H, 9)], 0], [[card(C, 2), card(H, 7)], 1]),
+    });
+    expect(hint(g)).toEqual(mv('f0', 't0'));
+    const n = play(g, hint(g)!)!;
+    expect(hint(n)).toEqual(mv('t1', 't0')); // not straight back to the foundation
+  });
   it('does not offer to finish while cards are face down', () => {
     expect(canFinish(deal(1, 1))).toBe(false);
   });
@@ -106,10 +123,14 @@ it('keeps every invariant over 400 hint-led games, and finishes all it offers to
   let wins = 0;
   for (let seed = 0; seed < 400; seed++) {
     let g = deal(seed, seed % 2 ? 1 : 3);
+    const seen = new Set<string>();
     for (let i = 0; i < 600 && !isWon(g); i++) {
       const finishing = canFinish(g);
       const m = finishing ? finishStep(g) : hint(g);
       if (!m) break;
+      const position = JSON.stringify([g.stock, g.waste, g.foundations, g.tableau]);
+      expect(seen.has(position), `hints go in circles on seed ${seed}`).toBe(false);
+      seen.add(position);
       const n = play(g, m);
       expect(n, `illegal suggestion on seed ${seed}`).not.toBeNull();
       g = n!;

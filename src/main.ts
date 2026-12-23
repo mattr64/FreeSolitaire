@@ -1,6 +1,6 @@
 import '@fontsource-variable/rokkitt';
 import './style.css';
-import { cardBack, cardFront, suitIcon } from './cards';
+import { cardBack, cardFront, suitIcon, type Theme } from './cards';
 import {
   canFinish, cardName, cardsIn, deal, finishStep, hint, homeMove, isLegal, isValidGame, isWon, liftable,
   play, rankOf, SUITS, type Card, type DrawCount, type Game, type Move, type Pile,
@@ -33,6 +33,14 @@ function store(key: string, value: unknown) {
     localStorage.setItem(`freesolitaire.${key}`, JSON.stringify(value));
   } catch { /* storage full or blocked: the game still plays */ }
 }
+
+/** Christmas is the default from 1 December to 5 January. */
+const season = () => {
+  const now = new Date();
+  return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 5);
+};
+let theme = load<Theme>('theme', (x) => x === 'classic' || x === 'christmas', season() ? 'christmas' : 'classic');
+document.documentElement.dataset.theme = theme;
 
 let drawSetting = load<DrawCount>('draw', (x) => x === 1 || x === 3, 1);
 const stats = load<Stats>(
@@ -73,10 +81,18 @@ const cardEls = Array.from({ length: 52 }, (_, id) => {
   const el = document.createElement('div');
   el.className = 'card';
   el.dataset.card = String(id);
-  el.innerHTML = `<div class="flip"><div class="face">${cardFront(id)}</div><div class="face back">${cardBack()}</div></div>`;
+  el.innerHTML = `<div class="flip"><div class="face">${cardFront(id)}</div><div class="face back">${cardBack(theme)}</div></div>`;
   board.append(el);
   return el;
 });
+
+function applyTheme(next: Theme, remember = true) {
+  theme = next;
+  if (remember) store('theme', theme); // the seasonal default isn't a choice
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'christmas' ? '#123a26' : '#5c1730');
+  cardEls.forEach((el) => (el.querySelector('.back')!.innerHTML = cardBack(theme)));
+}
 
 // ---------- layout ----------
 
@@ -527,6 +543,7 @@ $('options').onclick = () => {
   ];
   $('stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   document.querySelectorAll<HTMLInputElement>('[name=draw]').forEach((r) => (r.checked = Number(r.value) === drawSetting));
+  document.querySelectorAll<HTMLInputElement>('[name=theme]').forEach((r) => (r.checked = r.value === theme));
   $('draw-note').hidden = drawSetting === game.draw;
   optionsDialog.showModal();
 };
@@ -538,6 +555,9 @@ document.querySelectorAll<HTMLInputElement>('[name=draw]').forEach((r) => {
     if (history.length === 0 && !counted) start(game.seed, drawSetting);
     $('draw-note').hidden = drawSetting === game.draw;
   };
+});
+document.querySelectorAll<HTMLInputElement>('[name=theme]').forEach((r) => {
+  r.onchange = () => applyTheme(r.value as Theme);
 });
 $('close-options').onclick = () => optionsDialog.close();
 $('restart').onclick = () => {
@@ -554,6 +574,7 @@ setInterval(() => {
   if (elapsed % 10 === 0) save();
 }, 1000);
 addEventListener('pagehide', save);
+applyTheme(theme, false);
 new ResizeObserver(() => {
   if (!winFrame && !drag) render();
 }).observe(board);

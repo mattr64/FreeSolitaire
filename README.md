@@ -9,6 +9,7 @@ Klondike solitaire for Windows, macOS and Linux. No ads, no accounts, no trackin
 - Drag cards between columns, or double-click one to send it to its foundation.
 - Choose between drawing one or three cards in **Options**.
 - Undo as far back as you like, ask for a hint, or press **Finish** once every card is face up.
+- Choose the **Classic** or **Christmas** theme in **Options**. Christmas is the default from 1 December to 5 January.
 - Everything can be done from the keyboard. The keys are listed in **Options**.
 
 Your game and statistics are saved on your own computer, in the app or in your browser, and never leave it.

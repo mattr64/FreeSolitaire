@@ -77,8 +77,25 @@ export function cardFront(c: Card): string {
   return `<svg viewBox="0 0 100 140" aria-hidden="true" fill="${ink}">${corner}<g transform="rotate(180 50 70)">${corner}</g>${middle}</svg>`;
 }
 
-/** The back is a price tag that always reads zero. */
-export function cardBack(): string {
+export type Theme = 'classic' | 'christmas';
+
+const snowflake = (x: number, y: number) =>
+  `<g transform="translate(${x} ${y})" stroke="#fff" stroke-width="1.7" stroke-linecap="round" fill="none"><path d="M0-8V8M-6.9-4L6.9 4M-6.9 4L6.9-4"/><path d="M-2.2-6.4L0-4.4 2.2-6.4M-2.2 6.4L0 4.4 2.2 6.4"/></g>`;
+
+/** The classic back is a price tag that always reads zero; the Christmas one is a snowfall. */
+export function cardBack(theme: Theme = 'classic'): string {
+  if (theme === 'christmas') {
+    let flakes = '';
+    for (let row = 0; row < 6; row++) {
+      for (let col = 0; col < 3; col++) {
+        const x = 18 + col * 36 - (row % 2) * 18;
+        const y = 13 + row * 23;
+        flakes += snowflake(x, y) + `<circle cx="${x + 18}" cy="${y + 11.5}" r="2.2" fill="${GOLD}"/>`;
+      }
+      if (row % 2) flakes += snowflake(108, 13 + row * 23);
+    }
+    return `<svg viewBox="0 0 100 140" aria-hidden="true"><defs><clipPath id="b"><rect x="6" y="6" width="88" height="128" rx="4"/></clipPath></defs><g clip-path="url(#b)"><rect width="100" height="140" fill="#a3182c"/>${flakes}</g><rect x="10" y="10" width="80" height="120" rx="3" fill="none" stroke="${GOLD}" stroke-width="1.4"/></svg>`;
+  }
   const tag = (x: number, y: number) =>
     `<g transform="translate(${x} ${y}) rotate(-24)"><path d="M-13-8H7L15 0 7 8H-13Z" fill="${GOLD}"/><circle cx="8" cy="0" r="1.9" fill="${INK}"/><ellipse cx="-4" cy="0" rx="3.3" ry="4.7" fill="none" stroke="${INK}" stroke-width="2.3"/></g>`;
   let tags = '';

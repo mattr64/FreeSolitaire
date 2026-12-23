@@ -23,7 +23,8 @@ const nearlyWon = (): Game => ({
 const card = (page: Page, id: number) => page.locator(`[data-card="${id}"]`);
 /** A card's position once every slide and shake has finished, however slow the machine. */
 async function settled(page: Page, id: number) {
-  await page.waitForFunction(() => document.getAnimations().length === 0);
+  // The Christmas snow never stops, so it doesn't count.
+  await page.waitForFunction(() => document.getAnimations().every((a) => (a as CSSAnimation).animationName === 'snow'));
   return (await card(page, id).boundingBox())!;
 }
 
@@ -94,8 +95,9 @@ test('shakes a refused card, but not one that is put back', async ({ page }) => 
   await open(page, g);
   await page.evaluate(() => {
     (window as any).shaken = [];
-    document.addEventListener('animationstart', (e) =>
-      (window as any).shaken.push((e.target as Element).closest<HTMLElement>('.card')?.dataset.card));
+    document.addEventListener('animationstart', (e) => {
+      if (e.animationName === 'refuse') (window as any).shaken.push((e.target as Element).closest<HTMLElement>('.card')?.dataset.card);
+    });
   });
   await page.waitForTimeout(400);
   const shaken = () => page.evaluate(() => (window as any).shaken);
@@ -144,6 +146,17 @@ test('restarting a deal does not reset the clock', async ({ page }) => {
   await page.locator('#options').click();
   await page.locator('#restart').click();
   await expect(page.locator('#time')).toHaveText('1:00');
+});
+
+test('the theme can be changed and is remembered', async ({ page }) => {
+  await open(page, deal(42, 1));
+  await page.locator('#options').click();
+  await page.getByLabel('Christmas').check();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'christmas');
+  await page.getByLabel('Classic').check();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic');
 });
 
 test('a damaged save starts a fresh game', async ({ page }) => {

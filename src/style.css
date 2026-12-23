@@ -139,6 +139,7 @@ dialog :focus-visible { outline-color: var(--baize); }
 h2 { margin: 0 0 16px; font-size: 34px; line-height: 1; }
 h3 { margin: 22px 0 6px; font-size: 21px; }
 fieldset { border: 0; padding: 0; margin: 0; }
+fieldset.theme { margin-top: 14px; }
 legend { padding: 0; margin-bottom: 4px; }
 label { margin-right: 22px; font-weight: 600; cursor: pointer; }
 input { accent-color: var(--baize); width: 17px; height: 17px; vertical-align: -2px; }
@@ -149,6 +150,39 @@ dialog dd { margin: 0; font-weight: 600; text-align: right; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
 dialog button:not(.primary):hover { background: rgb(29 27 56 / 0.1); }
 #win-summary { margin: 0; }
+
+/* ---------- Christmas ---------- */
+[data-theme='christmas'] {
+  --baize: #1f5b3b;
+  --baize-deep: #123a26;
+  --blush: #e4f3e8;
+}
+[data-theme='christmas'] header {
+  border-bottom: 5px solid;
+  border-image: repeating-linear-gradient(135deg, #d7263d 0 9px, #fff 9px 18px) 1;
+}
+[data-theme='christmas'] #board { overflow: hidden; }
+/* Snow falls behind the cards. The layer is three tiles larger than the board and slides one tile, so it loops without a seam. */
+[data-theme='christmas'] #board::before {
+  content: '';
+  position: absolute;
+  top: -300px;
+  left: -300px;
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, rgb(255 255 255 / 0.8) 50%, transparent 52%),
+    radial-gradient(2px 2px at 70px 80px, rgb(255 255 255 / 0.6) 50%, transparent 52%),
+    radial-gradient(3px 3px at 40px 120px, rgb(255 255 255 / 0.7) 50%, transparent 52%),
+    radial-gradient(2.5px 2.5px at 130px 60px, rgb(255 255 255 / 0.7) 50%, transparent 52%),
+    radial-gradient(2px 2px at 200px 200px, rgb(255 255 255 / 0.6) 50%, transparent 52%),
+    radial-gradient(3px 3px at 90px 250px, rgb(255 255 255 / 0.8) 50%, transparent 52%);
+  background-size: 150px 150px, 100px 100px, 150px 150px, 300px 300px, 300px 300px, 300px 300px;
+  animation: snow 22s linear infinite;
+}
+@keyframes snow { to { transform: translate(300px, 300px); } }
 
 @media (max-width: 560px) {
   :root { font-size: 16px; }
@@ -161,4 +195,5 @@ dialog button:not(.primary):hover { background: rgb(29 27 56 / 0.1); }
 @media (prefers-reduced-motion: reduce) {
   .card, .flip { transition: none; }
   .refused .flip { translate: 0 0 !important; }
+  [data-theme='christmas'] #board::before { animation: none; }
 }

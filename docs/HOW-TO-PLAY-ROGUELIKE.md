@@ -133,7 +133,7 @@ You can have one of each on the go, along with your ordinary Klondike game. All 
 - **Turn over face-down cards early.** That's where the points and the aces are hiding.
 - **Read the next boss before you choose a relic.** Open Door does nothing against the Gatekeeper, and High Wire can't help much against the Heckler.
 - **Look at the card as well as the curse.** Leaden and Thorny cards score triple, so they're worth most late in a streak.
-- **Try to keep a redeal for the later bosses.** In test runs, deals 6 and 9 were the hardest to pass.
+- **Try to keep a redeal back.** You can only earn two more in a run, and the last three deals give you just 18 draws each.
 
 ## Keys
 

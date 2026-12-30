@@ -11,24 +11,40 @@
     <header>
       <div class="actions">
         <button id="new" title="F2">New game</button>
+        <button id="run-info" title="I" hidden>Your run</button>
         <button id="undo" title="Ctrl+Z or U">Undo</button>
         <button id="hint" title="H">Hint</button>
+        <button id="redeal" title="R" hidden>Redeal</button>
         <button id="finish" hidden>Finish</button>
+        <button id="end-deal" class="primary" hidden>End deal</button>
       </div>
-      <dl class="tally">
+      <dl class="tally" id="tally">
         <div><dt>Score</dt><dd id="score">0</dd></div>
         <div><dt>Moves</dt><dd id="moves">0</dd></div>
         <div><dt>Time</dt><dd id="time">0:00</dd></div>
       </dl>
-      <button id="options">Options</button>
+      <dl class="tally" id="run-tally" hidden>
+        <div><dt>Score</dt><dd id="run-score"></dd></div>
+        <div><dt>Draws</dt><dd id="run-draws"></dd></div>
+        <div><dt>Streak</dt><dd id="run-streak"></dd></div>
+      </dl>
+      <div class="actions">
+        <button id="mode">Roguelike</button>
+        <button id="options">Options</button>
+      </div>
     </header>
+    <section id="run-bar" aria-label="This run" hidden>
+      <button id="run-boss" title="Your run, relics and curses"></button>
+      <div id="run-relics"></div>
+      <div id="run-progress" aria-hidden="true"><div></div></div>
+    </section>
 
     <main id="board" tabindex="0" role="application" aria-label="Klondike board. Arrow keys move, Enter picks up and drops, D draws, F sends a card to its foundation."></main>
     <p id="message" role="status" aria-live="polite"></p>
 
     <dialog id="options-dialog" aria-labelledby="options-title">
       <h2 id="options-title">Options</h2>
-      <fieldset>
+      <fieldset class="klondike-only">
         <legend>Cards to draw from the stock</legend>
         <label><input type="radio" name="draw" value="1" /> One</label>
         <label><input type="radio" name="draw" value="3" /> Three</label>
@@ -39,8 +55,8 @@
         <label><input type="radio" name="theme" value="classic" /> Classic</label>
         <label><input type="radio" name="theme" value="christmas" /> Christmas</label>
       </fieldset>
-      <h3>Your record</h3>
-      <dl id="stats"></dl>
+      <h3 class="klondike-only">Your record</h3>
+      <dl id="stats" class="klondike-only"></dl>
       <h3>Keyboard</h3>
       <dl class="keys">
         <div><dt>Arrow keys</dt><dd>Move around the board</dd></div>
@@ -49,10 +65,13 @@
         <div><dt>F</dt><dd>Send a card to its foundation</dd></div>
         <div><dt>H</dt><dd>Hint</dd></div>
         <div><dt>U</dt><dd>Undo</dd></div>
-        <div><dt>F2</dt><dd>New game</dd></div>
+        <div class="klondike-only"><dt>F2</dt><dd>New game</dd></div>
+        <div class="run-only"><dt>I</dt><dd>Your run, relics and curses</dd></div>
+        <div class="run-only"><dt>R</dt><dd>Redeal</dd></div>
+        <div class="run-only"><dt>F2</dt><dd>Roguelike menu</dd></div>
       </dl>
       <div class="dialog-actions">
-        <button id="restart">Restart this deal</button>
+        <button id="restart" class="klondike-only">Restart this deal</button>
         <button id="close-options" class="primary">Done</button>
       </div>
     </dialog>
@@ -61,6 +80,92 @@
       <h2 id="win-title">You won</h2>
       <p id="win-summary"></p>
       <div class="dialog-actions"><button id="win-new" class="primary">New game</button></div>
+    </dialog>
+
+    <dialog id="menu-dialog" aria-labelledby="menu-title">
+      <h2 id="menu-title">Roguelike</h2>
+      <p>Klondike in nine deals, each asking for more points than the last. Pass a deal to take a relic and a curse. Run out of draws and the run is over.</p>
+      <div class="run-kind">
+        <h3>Daily run</h3>
+        <p id="daily-note"></p>
+        <div class="run-buttons" id="daily-buttons"></div>
+      </div>
+      <div class="run-kind">
+        <h3>Free run</h3>
+        <p id="free-note"></p>
+        <div class="run-buttons" id="free-buttons"></div>
+      </div>
+      <details id="rules">
+        <summary>How to play</summary>
+        <ul>
+          <li>The moves are the usual Klondike ones, but you only get so many draws from the stock. Turning it over is free.</li>
+          <li>A card sent home scores 10, the next 20, then 30, 40 and 50. That is your <strong>streak</strong>, and drawing ends it.</li>
+          <li>Turning over a face-down card scores 5.</li>
+          <li>Reach the target to pass the deal. Clearing the board always passes.</li>
+          <li>After a deal, take one <strong>relic</strong>, which lasts all run, and one <strong>curse</strong>, which marks a card with something bad and something good.</li>
+          <li>Every third deal has a <strong>boss</strong>, who changes one rule. Beat one to earn a redeal, and no curse.</li>
+          <li>A <strong>redeal</strong> swaps the deal you’re on for a new one. You start with one.</li>
+          <li>You can undo until you draw or turn over a card.</li>
+          <li>Draws left when you pass a deal add 10 points each to your total.</li>
+        </ul>
+      </details>
+      <h3>Your record</h3>
+      <dl id="run-stats"></dl>
+      <div class="dialog-actions">
+        <button id="leave-run">Back to Klondike</button>
+        <button id="close-menu" class="primary">Close</button>
+      </div>
+    </dialog>
+
+    <dialog id="run-dialog" aria-labelledby="run-title">
+      <h2 id="run-title"></h2>
+      <ol class="track" id="run-track"></ol>
+      <div id="run-details"></div>
+      <div class="dialog-actions">
+        <button id="give-up">Give up this run</button>
+        <button id="close-run" class="primary">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="reward-dialog" class="wide" aria-labelledby="reward-title">
+      <form method="dialog" id="reward-form">
+        <h2 id="reward-title"></h2>
+        <p id="reward-summary"></p>
+        <fieldset>
+          <legend>Take a relic</legend>
+          <div class="picks" id="relic-picks"></div>
+        </fieldset>
+        <fieldset id="curse-field">
+          <legend>Take a curse</legend>
+          <div class="picks two" id="curse-picks"></div>
+        </fieldset>
+        <div id="next-deal"></div>
+        <div class="dialog-actions">
+          <button id="take" class="primary" type="submit">Deal</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="deal-dialog" aria-labelledby="deal-title">
+      <h2 id="deal-title"></h2>
+      <p id="deal-text"></p>
+      <div class="dialog-actions">
+        <button id="deal-end">End the run</button>
+        <button id="deal-back" autofocus>Keep playing</button>
+        <button id="deal-redeal" class="primary">Redeal</button>
+      </div>
+    </dialog>
+
+    <dialog id="over-dialog" aria-labelledby="over-title">
+      <h2 id="over-title"></h2>
+      <p id="over-text"></p>
+      <ol class="track" id="over-track"></ol>
+      <div id="over-relics"></div>
+      <dl id="over-stats"></dl>
+      <div class="dialog-actions">
+        <button id="over-leave">Back to Klondike</button>
+        <button id="over-again" class="primary"></button>
+      </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

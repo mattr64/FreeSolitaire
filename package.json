@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "simulate": "vite build --ssr scripts/simulate.ts --outDir node_modules/.simulate --logLevel error && node node_modules/.simulate/simulate.js",
     "tauri": "tauri"
   },
   "devDependencies": {

@@ -1,10 +1,10 @@
 // All card artwork is original and drawn here as SVG on a 100 x 140 card.
 import { isRed, rankOf, suitOf, type Card } from './engine';
 
-const INK = '#1d1b38';
-const RED = '#cf1f3c';
-const GOLD = '#f2b632';
-const SKIN = ['#f3cfae', '#b97850', '#7d4a31', '#e3ab80'];
+export const INK = '#1d1b38';
+export const RED = '#cf1f3c';
+export const GOLD = '#f2b632';
+export const SKIN = ['#f3cfae', '#b97850', '#7d4a31', '#e3ab80'];
 
 // Each suit is drawn in a 20 x 20 box centred on the origin.
 const SUIT_PATHS = [
@@ -59,13 +59,21 @@ function court(rank: number, suit: number): string {
     <path d="M39 46V30L45 36 50 29 55 36 61 30V46Z" fill="${GOLD}"/><path d="M39 43H61" stroke="${other}" stroke-width="3"/>`;
 }
 
+const inkOf = (c: Card) => (isRed(c) ? RED : INK);
+const labelOf = (c: Card) => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' })[rankOf(c)] ?? String(rankOf(c));
+/** Rank on the left, suit on the right: both stay visible when cards overlap. */
+const cornerOf = (c: Card) =>
+  `<text x="6" y="20" font-size="25" font-weight="700"${rankOf(c) === 10 ? ' textLength="23" lengthAdjust="spacingAndGlyphs"' : ''}>${labelOf(c)}</text>${suitIcon(suitOf(c), 86, 12.5, 0.78)}`;
+
+/** A small label stuck on a card's back, saying what is on the other side. */
+export const cardPeek = (c: Card) =>
+  `<svg class="peek" viewBox="0 0 100 140" aria-hidden="true" fill="${inkOf(c)}"><rect x="24" y="4" width="52" height="23" rx="11.5" fill="#fffdf8" stroke="${INK}" stroke-width="2"/><text x="42" y="22" font-size="20" font-weight="700" text-anchor="middle">${labelOf(c)}</text>${suitIcon(suitOf(c), 62, 15.5, 0.62)}</svg>`;
+
 export function cardFront(c: Card): string {
   const suit = suitOf(c);
   const rank = rankOf(c);
-  const label = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[rank] ?? String(rank);
-  const ink = isRed(c) ? RED : INK;
-  // Rank on the left, suit on the right: both stay visible when cards overlap.
-  const corner = `<text x="6" y="20" font-size="25" font-weight="700"${rank === 10 ? ' textLength="23" lengthAdjust="spacingAndGlyphs"' : ''}>${label}</text>${suitIcon(suit, 86, 12.5, 0.78)}`;
+  const ink = inkOf(c);
+  const corner = cornerOf(c);
   let middle: string;
   if (rank === 1) middle = suitIcon(suit, 50, 70, 2.9);
   else if (rank > 10) {

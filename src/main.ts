@@ -3,8 +3,10 @@ import './style.css';
 import { cardBack, cardFront, suitIcon, type Theme } from './cards';
 import {
   canFinish, cardName, cardsIn, deal, finishStep, hint, homeMove, isLegal, isValidGame, isWon, liftable,
-  play, rankOf, SUITS, type Card, type DrawCount, type Game, type Move, type Pile,
+  play, rankOf, suitOf, SUITS, type Card, type DrawCount, type Game, type Move, type Pile,
 } from './engine';
+import { PLAIN_NO } from './run';
+import { createRoguelike, type Rules } from './run-view';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const board = $('board');
@@ -65,6 +67,21 @@ let busy = false; // finishing automatically, or celebrating
 
 const save = () => store('game', { game, history, elapsed, counted });
 
+// ---------- which rules ----------
+
+/** The roguelike swaps these for its own. */
+const klondike: Rules = {
+  isLegal: (m) => isLegal(game, m),
+  why: () => PLAIN_NO,
+  liftable: (p) => liftable(game, p),
+  lifted: (p, count) => cardsIn(game, p).slice(-count),
+  homeMove: (p) => homeMove(game, p),
+  wasteFan: () => game.draw,
+  isPeeked: () => false,
+  note: () => '',
+};
+let rules = klondike;
+
 // ---------- board elements ----------
 
 const slots = new Map<Pile, HTMLElement>();
@@ -120,14 +137,15 @@ function layout() {
     const cards = cardsIn(game, p);
     const down = p[0] === 't' ? game.tableau[Number(p[1])].down : 0;
     // Squeeze long columns so they always fit the window.
-    const wanted = cardW * (down * 0.13 + Math.max(0, cards.length - 1 - down) * 0.3);
+    const step = (i: number) => (i < down && !rules.isPeeked(cards[i]) ? 0.13 : 0.3);
+    const wanted = cardW * cards.slice(0, -1).reduce((sum, _, i) => sum + step(i), 0);
     const squeeze = Math.min(1, (H - rowTwo - cardW * 1.4 - pad) / (wanted || 1));
     let offset = 0;
     cards.forEach((c, i) => {
       let dx = 0;
-      if (p === 'w' && game.draw === 3) dx = Math.max(0, i - Math.max(0, cards.length - 3)) * cardW * 0.28;
+      if (p === 'w') dx = Math.max(0, i - Math.max(0, cards.length - rules.wasteFan())) * cardW * 0.28;
       spots[c] = { x: x + dx, y: y + offset, z: i + 1, up: p !== 's' && i >= down, pile: p, index: i };
-      if (p[0] === 't') offset += cardW * (i < down ? 0.13 : 0.3) * squeeze;
+      if (p[0] === 't') offset += cardW * step(i) * squeeze;
     });
   }
 }
@@ -146,12 +164,15 @@ function render() {
     el.classList.remove('drag');
   });
   settle = window.setTimeout(() => cardEls.forEach((el, c) => (el.style.zIndex = String(spots[c].z))), 220);
-  $('score').textContent = String(game.score);
-  $('moves').textContent = String(game.moves);
-  $<HTMLButtonElement>('undo').disabled = busy || history.length === 0;
   $<HTMLButtonElement>('hint').disabled = busy;
-  $('finish').hidden = busy || !canFinish(game);
-  renderTime();
+  if (roguelike.active) roguelike.render(busy);
+  else {
+    $('score').textContent = String(game.score);
+    $('moves').textContent = String(game.moves);
+    $<HTMLButtonElement>('undo').disabled = busy || history.length === 0;
+    $('finish').hidden = busy || !canFinish(game);
+    renderTime();
+  }
   renderCursor();
 }
 
@@ -159,10 +180,10 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const renderTime = () => ($('time').textContent = clock(elapsed));
 
 let messageTimer = 0;
-function say(text: string) {
+function say(text: string, ms = 3500) {
   clearTimeout(messageTimer);
   $('message').textContent = text;
-  messageTimer = window.setTimeout(() => ($('message').textContent = ''), 3500);
+  messageTimer = window.setTimeout(() => ($('message').textContent = ''), ms);
 }
 
 /** Shakes cards that can't make the move they were asked to. */
@@ -186,6 +207,7 @@ function clearHint() {
 }
 
 function act(m: Move): boolean {
+  if (roguelike.active) return roguelike.act(m);
   const next = play(game, m);
   if (!next) return false;
   clearHint();
@@ -227,6 +249,7 @@ function start(seed: number, draw: DrawCount, sameDeal = false) {
 const newGame = () => start(newSeed(), drawSetting);
 
 function undo() {
+  if (roguelike.active) return roguelike.undo();
   if (busy || history.length === 0) return;
   game = history.pop()!;
   held = null;
@@ -239,15 +262,15 @@ function undo() {
 function showHint() {
   if (busy) return;
   clearHint();
-  const m = canFinish(game) ? finishStep(game) : hint(game);
+  const m = roguelike.active ? roguelike.hint() : canFinish(game) ? finishStep(game) : hint(game);
+  if (!m && roguelike.active) return;
   if (!m) return say('No obvious moves left. Try undoing a few, or start a new game.');
   if (m.type === 'draw') {
     const top = game.stock[game.stock.length - 1];
     (top === undefined ? slots.get('s')! : cardEls[top]).classList.add('hint');
     return say(top === undefined ? 'Turn the stock over' : 'Draw from the stock');
   }
-  const source = cardsIn(game, m.from);
-  const moving = source.slice(-m.count);
+  const moving = rules.lifted(m.from, m.count);
   const target = cardsIn(game, m.to);
   moving.forEach((c) => cardEls[c].classList.add('hint'));
   const onto = target[target.length - 1];
@@ -257,6 +280,7 @@ function showHint() {
 }
 
 async function finish() {
+  if (roguelike.active) return roguelike.finish();
   if (busy || !canFinish(game)) return;
   busy = true;
   const mine = game.seed;
@@ -288,13 +312,18 @@ function win() {
   render();
   $('win-summary').textContent =
     `${clock(elapsed)}, ${game.moves} moves, ${game.score} points.${record && stats.won > 1 ? ' That’s your fastest win yet.' : ''}`;
+  celebrate(() => winDialog.showModal());
+}
+
+/** Throws the whole deck in the air, then calls `after`. */
+function celebrate(after: () => void) {
   const done = () => {
     stopWin();
-    winDialog.showModal();
+    after();
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
 
-  // The whole deck is thrown in the air from the foundations and tumbles away.
+  // The deck goes up from wherever it lies and tumbles away.
   const H = board.clientHeight;
   const g = H * 1.9;
   const flights = cardEls.map((_, c) => ({
@@ -327,7 +356,7 @@ function win() {
 
 // ---------- mouse and touch ----------
 
-interface Drag { pile: Pile; cards: Card[]; startX: number; startY: number; moved: boolean; pointer: number }
+interface Drag { pile: Pile; count: number; cards: Card[]; startX: number; startY: number; moved: boolean; pointer: number }
 let drag: Drag | null = null;
 let lastTap = { card: -1, time: 0 };
 
@@ -341,9 +370,9 @@ board.addEventListener('pointerdown', (e) => {
   if (pile === 's') return void act({ type: 'draw' });
   if (c === null) return;
   const count = cardsIn(game, pile).length - spots[c].index;
-  if (count > liftable(game, pile)) return;
+  if (count > rules.liftable(pile)) return;
   clearHint();
-  drag = { pile, cards: cardsIn(game, pile).slice(-count), startX: e.clientX, startY: e.clientY, moved: false, pointer: e.pointerId };
+  drag = { pile, count, cards: rules.lifted(pile, count), startX: e.clientX, startY: e.clientY, moved: false, pointer: e.pointerId };
   board.setPointerCapture(e.pointerId);
 });
 
@@ -370,21 +399,27 @@ board.addEventListener('pointerup', (e) => {
     const double = lastTap.card === c && now - lastTap.time < 400;
     lastTap = { card: double ? -1 : c, time: now };
     if (double) {
-      const m = d.cards.length === 1 ? homeMove(game, d.pile) : null;
+      const m = d.cards.length === 1 ? rules.homeMove(d.pile, d.count) : null;
       if (m) act(m);
-      else refuse(d.cards);
-    }
+      else {
+        refuse(d.cards);
+        explain({ type: 'move', from: d.pile, to: `f${suitOf(c)}`, count: d.count });
+      }
+    } else if (rules.note(c)) say(rules.note(c), 5000);
     return;
   }
   const x = spots[c].x + e.clientX - d.startX;
   const y = spots[c].y + e.clientY - d.startY;
-  const count = d.cards.length;
-  const to = pileUnder(x, y, PILES.filter((p) => isLegal(game, { type: 'move', from: d.pile, to: p, count })));
+  const { count } = d;
+  const to = pileUnder(x, y, PILES.filter((p) => rules.isLegal({ type: 'move', from: d.pile, to: p, count })));
   if (to && act({ type: 'move', from: d.pile, to, count })) return;
   render();
   // Putting a card back, or letting go over empty table, isn't a mistake.
   const over = pileUnder(x, y, PILES);
-  if (over && over !== d.pile) refuse(d.cards, 170);
+  if (over && over !== d.pile) {
+    refuse(d.cards, 170);
+    explain({ type: 'move', from: d.pile, to: over, count });
+  }
 });
 board.addEventListener('contextmenu', (e) => e.preventDefault());
 board.addEventListener('pointercancel', () => {
@@ -392,6 +427,11 @@ board.addEventListener('pointercancel', () => {
   drag = null;
   render();
 });
+
+/** Says why a move was refused, when it's more than the ordinary rules. */
+function explain(m: Move) {
+  if (rules.why(m) !== PLAIN_NO) say(rules.why(m), 5000);
+}
 
 /** Whichever of these piles a card at (x, y) overlaps most. */
 function pileUnder(x: number, y: number, piles: Pile[]): Pile | null {
@@ -428,9 +468,9 @@ function renderCursor() {
   document.querySelectorAll('.cursor, .held').forEach((el) => el.classList.remove('cursor', 'held'));
   if (!cursorVisible || busy) return;
   const cards = cardsIn(game, cursor.pile);
-  cursor.depth = Math.max(1, Math.min(cursor.depth, liftable(game, cursor.pile)));
+  cursor.depth = Math.max(1, Math.min(cursor.depth, rules.liftable(cursor.pile)));
   (cards.length ? cardEls[cards[cards.length - cursor.depth]] : slots.get(cursor.pile)!).classList.add('cursor');
-  if (held) cardsIn(game, held.pile).slice(-held.count).forEach((c) => cardEls[c].classList.add('held'));
+  if (held) rules.lifted(held.pile, held.count).forEach((c) => cardEls[c].classList.add('held'));
 }
 
 function describeCursor() {
@@ -438,11 +478,13 @@ function describeCursor() {
   const cards = cardsIn(game, pile);
   const n = Number(pile[1]) + 1;
   const place = pile === 's' ? 'Stock' : pile === 'w' ? 'Waste' : pile[0] === 'f' ? `${SUITS[n - 1]} foundation` : `Column ${n}`;
-  const what = pile === 's' ? `${cards.length} cards` : cards.length ? cardName(cards[cards.length - depth]) : 'empty';
-  board.setAttribute('aria-description', `${place}: ${what}`);
-  $('message').textContent = `${place}: ${what}`;
-  clearTimeout(messageTimer);
-  messageTimer = window.setTimeout(() => ($('message').textContent = ''), 1800);
+  const card = cards[cards.length - depth];
+  const what = pile === 's' ? `${cards.length} cards` : cards.length ? cardName(card) : 'empty';
+  const under = cards.find((c) => rules.isPeeked(c));
+  const note = (pile !== 's' && cards.length && rules.note(card) ? `. ${rules.note(card)}` : '') +
+    (under === undefined ? '' : `. Next: ${cardName(under)}`);
+  board.setAttribute('aria-description', `${place}: ${what}${note}`);
+  say(`${place}: ${what}${note}`, note ? 5000 : 1800);
 }
 
 function moveCursor(key: string) {
@@ -453,11 +495,12 @@ function moveCursor(key: string) {
     cursor = { pile: row[(row.indexOf(pile) + step + row.length) % row.length], depth: 1 };
   } else if (pile[0] === 't') {
     if (key === 'ArrowDown') cursor.depth = Math.max(1, depth - 1);
-    else if (!held && depth < liftable(game, pile)) cursor.depth++;
+    else if (!held && depth < rules.liftable(pile)) cursor.depth++;
     else cursor = { pile: TOP.find((p) => pileColumn(p) === pileColumn(pile)) ?? 'w', depth: 1 };
-  } else if (key === 'ArrowDown') {
-    cursor = { pile: COLS[pileColumn(pile)], depth: 1 };
-  }
+  } else if (key === 'ArrowUp') {
+    if (!held && pile === 'w' && depth < rules.liftable(pile)) cursor.depth++;
+  } else if (depth > 1) cursor.depth--;
+  else cursor = { pile: COLS[pileColumn(pile)], depth: 1 };
   renderCursor();
   describeCursor();
 }
@@ -466,7 +509,7 @@ function pickOrDrop() {
   const { pile, depth } = cursor;
   if (pile === 's') return void act({ type: 'draw' });
   if (!held) {
-    if (liftable(game, pile) > 0) held = { pile, count: depth };
+    if (rules.liftable(pile) > 0) held = { pile, count: depth };
     return renderCursor();
   }
   const { pile: from, count } = held;
@@ -475,16 +518,18 @@ function pickOrDrop() {
   cursor.depth = 1;
   if (!act({ type: 'move', from, to: pile, count })) {
     renderCursor();
-    refuse(cardsIn(game, from).slice(-count));
-    say('That card can’t go there');
+    refuse(rules.lifted(from, count));
+    say(rules.why({ type: 'move', from, to: pile, count }));
   }
 }
 
 document.addEventListener('keydown', (e) => {
-  if (optionsDialog.open || winDialog.open || drag) return;
+  if (document.querySelector('dialog[open]') || drag) return;
   if (e.key === 'F2') {
     e.preventDefault();
-    return newGame();
+    if (!roguelike.active) return newGame();
+    if (!busy) roguelike.menu();
+    return;
   }
   if (busy) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -513,11 +558,20 @@ document.addEventListener('keydown', (e) => {
     case 'h': showHint(); break;
     case 'u': undo(); break;
     case 'f': {
-      const m = cursorVisible && homeMove(game, cursor.pile);
+      if (!cursorVisible) break;
+      const { pile, depth } = cursor;
+      const count = pile === 'w' ? depth : 1;
+      const m = rules.homeMove(pile, count);
       if (m) act(m);
-      else if (cursorVisible) refuse(cardsIn(game, cursor.pile).slice(-1).filter((c) => spots[c].up));
+      else {
+        const cards = rules.lifted(pile, count).filter((c) => spots[c].up);
+        refuse(cards);
+        if (cards.length) explain({ type: 'move', from: pile, to: `f${suitOf(cards[0])}`, count });
+      }
       break;
     }
+    case 'i': if (roguelike.active) roguelike.info(); break;
+    case 'r': if (roguelike.active) roguelike.askRedeal(); break;
   }
 });
 
@@ -544,6 +598,8 @@ $('options').onclick = () => {
   $('stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   document.querySelectorAll<HTMLInputElement>('[name=draw]').forEach((r) => (r.checked = Number(r.value) === drawSetting));
   document.querySelectorAll<HTMLInputElement>('[name=theme]').forEach((r) => (r.checked = r.value === theme));
+  optionsDialog.querySelectorAll<HTMLElement>('.klondike-only').forEach((el) => (el.hidden = roguelike.active));
+  optionsDialog.querySelectorAll<HTMLElement>('.run-only').forEach((el) => (el.hidden = !roguelike.active));
   $('draw-note').hidden = drawSetting === game.draw;
   optionsDialog.showModal();
 };
@@ -557,7 +613,10 @@ document.querySelectorAll<HTMLInputElement>('[name=draw]').forEach((r) => {
   };
 });
 document.querySelectorAll<HTMLInputElement>('[name=theme]').forEach((r) => {
-  r.onchange = () => applyTheme(r.value as Theme);
+  r.onchange = () => {
+    applyTheme(r.value as Theme);
+    render();
+  };
 });
 $('close-options').onclick = () => optionsDialog.close();
 $('restart').onclick = () => {
@@ -565,17 +624,56 @@ $('restart').onclick = () => {
   start(game.seed, game.draw, true);
 };
 
+// ---------- the roguelike ----------
+
+let parked = game; // the Klondike game waiting while a run is on the board
+const roguelike = createRoguelike({
+  load, store, say, refuse, celebrate,
+  cardEls, slots,
+  enter(its) {
+    if (rules === klondike) {
+      save();
+      parked = game;
+    }
+    rules = its;
+    stopWin();
+    cursor = { pile: 't0', depth: 1 };
+  },
+  leave() {
+    rules = klondike;
+    busy = false;
+    cursor = { pile: 't0', depth: 1 };
+    this.show(parked);
+  },
+  show(next) {
+    game = next;
+    held = null;
+    drag = null; // a second finger can change the board mid-drag
+    clearHint();
+    render();
+  },
+  setBusy(on) {
+    busy = on;
+    render();
+  },
+  isBusy: () => busy,
+  spotOf: (p) => (typeof p === 'number' ? spots[p] : pileXY.get(p)!),
+});
+$('mode').onclick = () => {
+  if (!winFrame && !busy) roguelike.menu();
+};
+
 // ---------- go ----------
 
 setInterval(() => {
-  if (document.hidden || optionsDialog.open || !game.moves || isWon(game)) return;
+  if (roguelike.active || document.hidden || optionsDialog.open || !game.moves || isWon(game)) return;
   elapsed++;
   renderTime();
   if (elapsed % 10 === 0) save();
 }, 1000);
-addEventListener('pagehide', save);
+addEventListener('pagehide', () => (roguelike.active ? roguelike.save() : save()));
 applyTheme(theme, false);
 new ResizeObserver(() => {
   if (!winFrame && !drag) render();
 }).observe(board);
-render();
+if (!roguelike.resume()) render();

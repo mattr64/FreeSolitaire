@@ -33,7 +33,7 @@ export interface Game {
 
 export type Move = { type: 'draw' } | { type: 'move'; from: Pile; to: Pile; count: number };
 
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   // mulberry32
   let a = seed >>> 0;
   return () => {
